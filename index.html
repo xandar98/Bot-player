@@ -699,4 +699,116 @@ function loop(){requestAnimationFrame(loop);
    if(m==1||m==8){
     q.y+=q.s*(1+bass*4)*(m==1?-1:1);if(q.y<0)q.y=1;if(q.y>1)q.y=0;
     const px=q.x*w+Math.sin(T_CLK*2+i)*8*dpr,py=q.y*h;
-    cx.beginPath();cx
+    cx.beginPath();cx.arc(px,py,(1.8+mid*4)*dpr,0,7);cx.fill();
+   }else{
+    q.r+=q.s*(1+bass*7);if(m==6)q.a+=.02*(1+mid*2);
+    if(q.r>1){q.r=.02;q.a=Math.random()*6.283}
+    const rr=q.r*R,px=w/2+Math.cos(q.a)*rr,py=h/2+Math.sin(q.a)*rr;
+    cx.beginPath();cx.arc(px,py,(1.2+q.r*3.5)*dpr,0,7);cx.fill();
+    if(m==7&&i>0){const q2=PT[i-1],px2=w/2+Math.cos(q2.a)*q2.r*R,py2=h/2+Math.sin(q2.a)*q2.r*R;if(Math.hypot(px-px2,py-py2)<S*.22){cx.lineWidth=1*dpr;cx.beginPath();cx.moveTo(px,py);cx.lineTo(px2,py2);cx.stroke()}}
+   }
+  }
+ }
+ else if(t==7){
+  const shapes=m==5||m==9?4:2,sides=m==4?3:m==8?6:5;
+  for(let s=0;s<shapes;s++){
+   const dir=s%2?1:-1,rot=T_CLK*(.6+s*.3)*dir,rad=S*(.16+s*.09+(s%2?mid:bass)*.22);
+   const c=pc(p,s/shapes);cx.strokeStyle=c;cx.shadowColor=c;cx.lineWidth=2.5*dpr;
+   cx.beginPath();
+   for(let i=0;i<=sides;i++){
+    const a=i/sides*Math.PI*2+rot;
+    const rMod=(m==7&&i%2)?rad*.5:rad;
+    const px=w/2+Math.cos(a)*rMod,py=h/2+Math.sin(a)*rMod;
+    i?cx.lineTo(px,py):cx.moveTo(px,py);
+   }
+   cx.stroke();
+  }
+ }
+ else if(t==8){
+  const depth=12,R=Math.max(w,h)*.6;
+  for(let i=0;i<depth;i++){
+   const prog=((i/depth)+(T_CLK*(.35+bass*1.2)))%1;
+   const rad=prog*R,c=pc(p,prog);
+   cx.strokeStyle=c;cx.shadowColor=c;cx.lineWidth=(1+prog*3.5)*dpr;cx.globalAlpha=prog;
+   cx.beginPath();
+   if(m==1||m==8){
+    const rot=m==6?prog*2:0;cx.save();cx.translate(w/2,h/2);cx.rotate(rot);cx.strokeRect(-rad,-rad*.65,rad*2,rad*1.3);cx.restore();
+   }else{
+    const ox=m==6?Math.sin(T_CLK*2+prog*4)*25*dpr:0;
+    cx.arc(w/2+ox,h/2,rad,0,7);cx.stroke();
+   }
+  }
+  cx.globalAlpha=1;
+ }
+ else{
+  const pts=48;
+  for(let i=0;i<pts;i++){
+   const u=i/pts,x=u*w,val=f(Math.floor(u*120)+1);
+   const phase=u*Math.PI*4+T_CLK*3;
+   const amp=S*(.15+val*.25);
+   const y1=h/2+Math.sin(phase)*amp,y2=h/2+Math.sin(phase+Math.PI)*amp;
+   const c1=pc(p,u),c2=pc(p,1-u);
+   if(m==3||m==5||m==9){
+    cx.strokeStyle='rgba(255,255,255,.2)';cx.lineWidth=1.2*dpr;cx.beginPath();cx.moveTo(x,y1);cx.lineTo(x,y2);cx.stroke();
+   }
+   cx.fillStyle=c1;cx.shadowColor=c1;cx.beginPath();cx.arc(x,y1,(3+val*4)*dpr,0,7);cx.fill();
+   cx.fillStyle=c2;cx.shadowColor=c2;cx.beginPath();cx.arc(x,y2,(3+val*4)*dpr,0,7);cx.fill();
+  }
+ }
+}
+
+/* Equalizer + 8D Spatial Panner + Sub-Bass + 3D Space DSP */
+const F=[31,62,125,250,500,1000,2000,4000,8000,16000],LB=['31','62','125','250','500','1k','2k','4k','8k','16k'];
+const PRE={Flat:[0,0,0,0,0,0,0,0,0,0],Bass:[7,6,5,3,1,0,0,0,0,0],Vocal:[-2,-2,-1,1,3,4,3,1,0,-1],Treble:[0,0,0,0,0,1,3,5,6,7],Rock:[5,4,2,-1,-2,-1,2,4,5,5],Pop:[-1,1,3,4,2,0,-1,-1,1,2]};
+let gains=PRE.Flat.slice(),eqOn=true,ac,nodes=[],panner,delayNode,wetGain;
+try{const s=JSON.parse(localStorage.getItem('eq'));if(s){gains=s.g;eqOn=s.on}}catch{}
+const save=()=>{try{localStorage.setItem('eq',JSON.stringify({g:gains,on:eqOn}))}catch{}};
+function initAudio(){
+ if(ac)return;
+ ac=new(window.AudioContext||window.webkitAudioContext)();
+ let p=ac.createMediaElementSource(v);
+ F.forEach((f,i)=>{
+  const b=ac.createBiquadFilter();
+  b.type=i==0?'lowshelf':i==9?'highshelf':'peaking';
+  b.frequency.value=f;b.Q.value=1.1;
+  p.connect(b);p=b;nodes.push(b);
+ });
+ delayNode=ac.createDelay(0.5);delayNode.delayTime.value=0.028;
+ wetGain=ac.createGain();wetGain.gain.value=0;
+ p.connect(delayNode);delayNode.connect(wetGain);
+
+ panner=ac.createStereoPanner ? ac.createStereoPanner() : null;
+ an=ac.createAnalyser();an.fftSize=512;an.smoothingTimeConstant=.82;
+ if(panner){p.connect(panner);wetGain.connect(panner);panner.connect(an)}
+ else{p.connect(an);wetGain.connect(an)}
+ an.connect(ac.destination);
+ apply();
+}
+const apply=()=>{
+ if(needGraph()&&!ac&&cur){initAudio();ac.resume()}
+ nodes.forEach((n,i)=>{
+  let g=eqOn?gains[i]:0;
+  if(fxBass&&i<=1)g+=9;
+  n.gain.value=Math.min(18,g);
+ });
+ if(wetGain)wetGain.gain.value=fx3d?0.32:0;
+};
+const bands=[];
+F.forEach((f,i)=>{const d=document.createElement('div');d.className='band';d.innerHTML='<span class="db"></span><div class="trk"><div class="fill"></div><div class="knob"></div></div><span>'+LB[i]+'</span>';$('#bands').appendChild(d);bands.push(d);
+ const t=d.querySelector('.trk');let last=null;
+ const set=e=>{const r=t.getBoundingClientRect();let g=Math.round(12-(e.clientY-r.top)/r.height*24);g=Math.max(-12,Math.min(12,g));if(g!=gains[i]){gains[i]=g;if(g!=last){last=g;try{TG.HapticFeedback.selectionChanged()}catch{}}draw();apply();save()}};
+ t.onpointerdown=e=>{t.setPointerCapture(e.pointerId);set(e)};t.onpointermove=e=>{if(t.hasPointerCapture(e.pointerId))set(e)}});
+function draw(){bands.forEach((d,i)=>{const g=gains[i],y=(12-g)/24*100;d.querySelector('.knob').style.top=y+'%';const f=d.querySelector('.fill');f.style.top=Math.min(y,50)+'%';f.style.height=Math.abs(y-50)+'%';d.querySelector('.db').textContent=(g>0?'+':'')+g});
+ document.querySelectorAll('#pre .chip').forEach(c=>c.classList.toggle('on',PRE[c.textContent].join()==gains.join()));
+ $('#eqon').textContent=eqOn?'On':'Off';$('#eqon').classList.toggle('on',eqOn);$('#eqb').classList.toggle('on',eqOn&&gains.some(g=>g))}
+Object.keys(PRE).forEach(n=>{const c=document.createElement('button');c.className='chip';c.textContent=n;c.onclick=()=>{gains=PRE[n].slice();draw();apply();save()};$('#pre').appendChild(c)});
+$('#eqon').onclick=()=>{eqOn=!eqOn;draw();apply();save()};
+$('#eqb').onclick=()=>{$('#cz').classList.remove('open');$('#eq').classList.toggle('open')};$('#eqx').onclick=()=>$('#eq').classList.remove('open');
+draw();
+const mem=new Map(),fk=f=>{const r={};setTimeout(()=>{r.result=f();r.onsuccess&&r.onsuccess()});return r};
+const memStore={put:o=>fk(()=>{mem.set(o.id,o)}),getAll:()=>fk(()=>[...mem.values()]),delete:k=>fk(()=>{mem.delete(k)})};
+applyCz();loop();
+(async()=>{try{db=await open()}catch(e){db={transaction:()=>({objectStore:()=>memStore})};$('#info').textContent='⚠️ Storage unavailable: files will be lost when the app closes. Open the hosted link in Safari.'}
+ try{await navigator.storage.persist()}catch{}await load();try{const l=JSON.parse(localStorage.getItem('last')),it=l&&items.find(i=>i.id==l.id);if(it)play(it,true,l.t)}catch{}if(!$('#info').textContent)$('#info').textContent=await usage();
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})})();
+</script></body></html>
